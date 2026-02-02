@@ -1,0 +1,46 @@
+graph_name: "prime"
+model_name: "Qwen/Qwen3-4B"
+train_trajectories_dir: "data/experiments/{graph_name}/graph_explorer_gpt-4.1/train"
+val_trajectories_dir: "data/experiments/{graph_name}/graph_explorer_gpt-4.1/val"
+output_dir: "data/finetuning"
+train_queries_limit: 600
+val_queries_limit: 200
+wandb_project: "graph-fine-tuning"
+use_qlora: false                 # Use QLoRA (4-bit quantization) for memory efficiency
+rejection_sampling: true
+
+lora:
+  r: 32                         # LoRA rank
+  lora_alpha: 64                # LoRA alpha parameter
+  lora_dropout: 0.1             # LoRA dropout rate
+  bias: "none"
+  task_type: "CAUSAL_LM"
+  target_modules:               # Target modules for LoRA
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+
+training:
+  max_length: 16384
+  packing: false
+  per_device_train_batch_size: 1
+  per_device_eval_batch_size: 1
+  gradient_accumulation_steps: 4
+  eval_accumulation_steps: 4
+  num_train_epochs: 1
+  learning_rate: 0.00001        # 1e-5
+  warmup_steps: 50
+  weight_decay: 0.01
+  logging_steps: 10
+  eval_steps: 300
+  save_steps: 1500
+  load_best_model_at_end: true
+  metric_for_best_model: "eval_loss"
+  greater_is_better: false
+  optim: "paged_adamw_32bit"
+  max_grad_norm: 1.0
+  assistant_only_loss: true
