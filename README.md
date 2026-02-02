@@ -3,7 +3,6 @@
 [![Paper](https://img.shields.io/badge/Paper-B31B1B?style=for-the-badge&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2601.13969)
 [![Code](https://img.shields.io/badge/Code-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/mims-harvard/ark)
 
-
 ## Introduction
 
 Retrieving evidence for language model queries from knowledge graphs requires balancing broad search across the graph with multi-hop traversal to follow relational links. Similarity-based retrievers provide coverage but remain shallow, whereas traversal-based methods rely on selecting seed nodes to start exploration, which can fail when queries span multiple entities and relations.
@@ -16,14 +15,14 @@ We introduce **ARK: Adaptive Retriever of Knowledge**, an agentic KG retriever t
 ARK alternates between breadth-oriented discovery and depth-oriented expansion without depending on fragile seed selection, a pre-set hop depth, or requiring retrieval training. ARK adapts tool use to queries, using global search for language-heavy queries and neighborhood exploration for relation-heavy queries.
 
 **Key Results on STaRK Benchmark:**
+
 - **59.1%** average Hit@1 and **67.4** average MRR
 - Improves average Hit@1 by up to **31.4%** and average MRR by up to **28.0%** over retrieval-based and agentic training-free methods
 - Distilled 8B model retains up to **98.5%** of the teacher's Hit@1 rate via label-free imitation
 
 <p align="center">
-<img src="data/images/figure_1.png?raw=true" width="100%" title="ARK interacts with a KG through a minimal two-tool interface for adaptive retrieval.">
+<img src="data/images/figure-1.png?raw=true" width="100%" title="ARK interacts with a KG through a minimal two-tool interface for adaptive retrieval.">
 </p>
-
 
 ## Benchmark
 
@@ -38,7 +37,6 @@ STaRK comprises three large, heterogeneous knowledge graphs:
 | **PRIME** | Biomedical | ~129K | ~8.1M | 125.2 |
 
 Each node is associated with text-rich attributes, making STaRK a natural testbed for hybrid retrieval over structured and textual signals.
-
 
 ## Usage Instructions
 
@@ -128,6 +126,7 @@ python main.py --graph_name amazon --model_name azure/gpt-4.1 --split test
 ```
 
 **Available arguments:**
+
 - `--graph_name`: Graph to evaluate on (`prime`, `mag`, `amazon`)
 - `--model_name`: Model to use (`azure/gpt-4.1`, `Qwen/Qwen3-8B`, etc.)
 - `--split`: Data split (`train`, `val`, `test`)
@@ -204,7 +203,6 @@ Then run evaluation with the fine-tuned model:
 python main.py --graph_name prime --model_name Qwen3-8B-graphagent --split test
 ```
 
-
 ## Citation
 
 ARK is released under the MIT License. If you use ARK, please consider citing our paper:
@@ -219,7 +217,6 @@ ARK is released under the MIT License. If you use ARK, please consider citing ou
   doi = {10.48550/arXiv.2601.13969},
 }
 ```
-
 
 ## Contact
 
