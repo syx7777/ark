@@ -208,13 +208,14 @@ python main.py --graph_name prime --model_name Qwen3-8B-graphagent --split test
 ARK is released under the MIT License. If you use ARK, please consider citing our paper:
 
 ```bibtex
-@article{polonuer_autonomous_2026,
-  title = {Autonomous Knowledge Graph Exploration with Adaptive Breadth-Depth Retrieval},
-  author = {Polonuer, Joaqu{\'i}n and Vittor, Lucas and Arango, I{\~n}aki and Noori, Ayush and Clifton, David A. and Del Corro, Luciano and Zitnik, Marinka},
-  journal = {arXiv preprint},
-  note = {arXiv:2601.13969},
-  year = {2026},
-  doi = {10.48550/arXiv.2601.13969},
+@misc{polonuer2026autonomousknowledgegraphexploration,
+      title={Autonomous Knowledge Graph Exploration with Adaptive Breadth-Depth Retrieval}, 
+      author={Joaquín Polonuer and Lucas Vittor and Iñaki Arango and Ayush Noori and David A. Clifton and Luciano Del Corro and Marinka Zitnik},
+      year={2026},
+      eprint={2601.13969},
+      archivePrefix={arXiv},
+      primaryClass={cs.AI},
+      url={https://arxiv.org/abs/2601.13969}, 
 }
 ```
 
