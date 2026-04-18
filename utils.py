@@ -10,12 +10,21 @@ from src.models.VLLMQwenModel import VLLMQwenModel
 from src.core.graph import Graph
 from src.agents.graph_explorer.graph_explorer import GraphExplorerAgent
 from pydantic import BaseModel, model_validator
-from typing import Optional
+from typing import Literal, Optional
 from pathlib import Path
 from dotenv import load_dotenv
 
-GRAPH_AGENTS_DIR = Path(__file__).resolve().parent.parent.parent
-load_dotenv(GRAPH_AGENTS_DIR / ".env")
+load_dotenv()
+
+
+def graph_data_dir(graph_name: str) -> Path:
+    """Directory containing nodes.parquet and edges.parquet for this graph."""
+    return Path("data/graphs") / graph_name
+
+
+def qa_data_dir(graph_name: str) -> Path:
+    """Directory containing stark_qa/ and split/ for this graph (STARK layout)."""
+    return Path("data/qa") / graph_name
 
 
 class GraphExplorerConfig(BaseModel):
@@ -24,6 +33,8 @@ class GraphExplorerConfig(BaseModel):
     finetune_path: Optional[str] = None
     quantized: bool = False
     enable_thinking: bool = False
+    search_mode: Literal["bm25", "embeddings"] = "bm25"
+    embedding_model: str = "azure/text-embedding-3-large"
     split: str = "test"
     limit: Optional[int] = None
     max_steps: int = 10
@@ -55,11 +66,9 @@ def setup_ablation_results_dir(graph_explorer_config, tool_to_remove: str):
     if graph_explorer_config.enable_thinking:
         experiment_name += "_thinking"
 
-    results_dir = (
-        GRAPH_AGENTS_DIR / f"benchmarks/stark/data/ablations/{graph_name}/{experiment_name}/{split}"
-    )
+    results_dir = Path(f"data/ablations/{graph_name}/{experiment_name}/{split}")
 
-    os.makedirs(results_dir, exist_ok=True)
+    results_dir.mkdir(parents=True, exist_ok=True)
 
     config_dict = graph_explorer_config.model_dump()
 
@@ -86,12 +95,13 @@ def setup_graph_explorer_results_dir(graph_explorer_config):
     if graph_explorer_config.enable_thinking:
         experiment_name += "_thinking"
 
-    results_dir = (
-        GRAPH_AGENTS_DIR
-        / f"benchmarks/stark/data/experiments/{graph_name}/{experiment_name}/{split}"
-    )
+    if graph_explorer_config.search_mode == "embeddings":
+        emb_model_short = graph_explorer_config.embedding_model.split("/")[-1]
+        experiment_name += f"_embeddings_{emb_model_short}"
 
-    os.makedirs(results_dir, exist_ok=True)
+    results_dir = Path(f"data/experiments/{graph_name}/{experiment_name}/{split}")
+
+    results_dir.mkdir(parents=True, exist_ok=True)
 
     config_dict = graph_explorer_config.model_dump()
 
@@ -103,13 +113,11 @@ def setup_graph_explorer_results_dir(graph_explorer_config):
 
 
 def iterate_qas(graph_name: str, split: str | None = None, limit=None):
-    qas = pd.read_csv(GRAPH_AGENTS_DIR / f"benchmarks/stark/qa/{graph_name}/stark_qa/stark_qa.csv")
+    base = qa_data_dir(graph_name)
+    qas = pd.read_csv(base / "stark_qa" / "stark_qa.csv")
     if split:
         split_indices = [
-            int(line.strip())
-            for line in open(
-                GRAPH_AGENTS_DIR / f"benchmarks/stark/qa/{graph_name}/split/{split}.index"
-            )
+            int(line.strip()) for line in open(base / "split" / f"{split}.index")
         ]
         qas = qas.iloc[split_indices]
 
@@ -123,7 +131,8 @@ def iterate_qas(graph_name: str, split: str | None = None, limit=None):
 
 
 def save_log(log, results_dir, question_id):
-    with open(results_dir / f"{question_id}.json", "w") as f:
+    out = Path(results_dir) / f"{question_id}.json"
+    with open(out, "w") as f:
         json.dump(log, f, indent=4)
 
 
@@ -136,7 +145,7 @@ def load_model(graph_explorer_config):
             and graph_explorer_config.enable_thinking
         ):
             raise ValueError("Enable thinking is not supported for finetuned models")
-        
+
         # Get port from environment variable or default to 8000
         vllm_port = os.environ.get("VLLM_PORT", "8000")
         model = VLLMQwenModel(
@@ -153,7 +162,9 @@ def load_model(graph_explorer_config):
 def load_graph(graph_explorer_config):
     graph = Graph(
         name=graph_explorer_config.graph_name,
-        path=GRAPH_AGENTS_DIR / f"benchmarks/stark/data/graphs/{graph_explorer_config.graph_name}",
+        path=graph_data_dir(graph_explorer_config.graph_name),
+        search_mode=graph_explorer_config.search_mode,
+        embedding_model=graph_explorer_config.embedding_model,
     )
     return graph
 
@@ -161,7 +172,7 @@ def load_graph(graph_explorer_config):
 def load_agent(graph, model, graph_explorer_config):
 
     with open(
-        GRAPH_AGENTS_DIR / f"benchmarks/stark/prompts/system_prompt.md",
+        f"prompts/system_prompt.md",
         "r",
     ) as f:
         system_prompt = f.read().format(node_types=graph.node_types, edge_types=graph.edge_types)

@@ -2,6 +2,7 @@ from pathlib import Path
 import polars as pl
 
 from src.core.index import GraphIndex
+from src.core.embedding_index import EmbeddingIndex
 from src.core.logger import logger
 from src.core.node import Node
 
@@ -49,20 +50,27 @@ class GraphPath:
 
 
 class Graph:
-    def __init__(self, name, path: Path):
+    def __init__(self, name, path: Path, search_mode: str = "bm25", embedding_model: str = "azure/text-embedding-3-large"):
         self.name = name
         self.path = path
+        self.search_mode = search_mode
 
         self.nodes_df = pl.read_parquet(path / "nodes.parquet")
         self.edges_df = pl.read_parquet(path / "edges.parquet")
 
         self.index = self.load_or_create_index(path / "index")
 
+        if search_mode == "embeddings":
+            self.embedding_index = self.load_or_create_embedding_index(path / "embedding_index", embedding_model)
+
     def load_or_create_index(self, path: Path):
         if path.exists():
             return GraphIndex(path)
 
         return GraphIndex.from_nodes_df(path, self.nodes_df)
+
+    def load_or_create_embedding_index(self, path: Path, model: str):
+        return EmbeddingIndex.from_nodes_df(path, self.nodes_df, model=model)
 
     @property
     def node_types(self) -> list[str]:
@@ -73,7 +81,14 @@ class Graph:
         return self.edges_df["type"].unique().to_list()
 
     def search_nodes(self, query: str, k: int = 10):
+        if self.search_mode == "embeddings":
+            return self.embedding_index.search(query, k)
         return self.index.search(query, k)
+
+    def search_nodes_by_indices(self, query: str, candidate_indices: list[int], k: int = 10):
+        if self.search_mode == "embeddings":
+            return self.embedding_index.search_in_subset(query, candidate_indices, k)
+        raise NotImplementedError("search_nodes_by_indices is only supported for embedding search mode")
 
     def get_node_by_index(self, index: int) -> Node:
         df = self.nodes_df.filter(pl.col("index") == index)

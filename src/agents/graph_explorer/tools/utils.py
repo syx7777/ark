@@ -78,6 +78,7 @@ def filter_by_query(candidates: pl.DataFrame, query: str) -> pl.DataFrame:
             .fill_null("")
             .map_elements(
                 lambda summary: [word for word in query_words if word in str(summary).lower()],
+                return_dtype=pl.List(pl.Utf8),
             )
             .alias("appearing_words")
         )

@@ -1,17 +1,21 @@
 [project]
-name = "graph-reasoning-agents-refactored"
+name = "ark"
 version = "0.1.0"
-requires-python = ">=3.8"
+requires-python = ">=3.10"
 dependencies = [
     "python-dotenv",
-    "litellm",
+    "litellm==1.78.7",
     "pandas",
     "datasets",
-    "huggingface-hub",
+    "huggingface-hub>=1.0",
+    "transformers>=5.0",
+    "peft>=0.13",
     "tantivy",
     "tqdm",
     "polars",
+    "pyarrow>=14.0.0",
     "scienceplots>=2.2.0",
+    "torch",
 ]
 
 [project.optional-dependencies]

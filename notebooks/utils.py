@@ -1,5 +1,6 @@
 import os
 import json
+import random
 import pandas as pd
 from pathlib import Path
 from collections import Counter
@@ -15,7 +16,7 @@ def safe_open_json(file_path):
         return None
 
 
-def load_metrics_df(logs_dir_or_json_files, max_agents=None, max_steps=None):
+def load_metrics_df(logs_dir_or_json_files, max_agents=None, max_steps=None, sorting_criteria="voting"):
     # Support both Path object (logs_dir) and list of paths (json_files)
     if isinstance(logs_dir_or_json_files, Path):
         json_files = sorted(logs_dir_or_json_files.glob("*.json"), key=lambda f: f.stat().st_ctime)
@@ -68,21 +69,39 @@ def load_metrics_df(logs_dir_or_json_files, max_agents=None, max_steps=None):
                 traj.get("agent_answer_indices", []) for traj in trajectories
             ]
 
-        # Count occurrences across all trajectories
         flat = [idx for sublist in agents_answer_indices for idx in sublist]
-        counts = Counter(flat)
-        
-        # Track minimum depth (position within trajectory) for each node
-        min_depth = {}
-        for traj_indices in agents_answer_indices:
-            for depth, idx in enumerate(traj_indices):
-                if idx not in min_depth or depth < min_depth[idx]:
-                    min_depth[idx] = depth
-        
-        # Sort by count (descending), then by minimum depth (ascending)
-        record["combined_answer_indices"] = sorted(
-            counts.keys(), key=lambda x: (-counts[x], min_depth.get(x, float('inf')))
-        )
+
+        if sorting_criteria == "voting":
+            # Count occurrences across all trajectories
+            counts = Counter(flat)
+            
+            # Track minimum depth (position within trajectory) for each node
+            min_depth = {}
+            for traj_indices in agents_answer_indices:
+                for depth, idx in enumerate(traj_indices):
+                    if idx not in min_depth or depth < min_depth[idx]:
+                        min_depth[idx] = depth
+            
+            # Sort by count (descending), then by minimum depth (ascending)
+            record["combined_answer_indices"] = sorted(
+                counts.keys(), key=lambda x: (-counts[x], min_depth.get(x, float('inf')))
+            )
+        elif sorting_criteria == "order":
+            # Keep first appearance of each node in concatenation order
+            seen = set()
+            ordered = []
+            for idx in flat:
+                if idx not in seen:
+                    seen.add(idx)
+                    ordered.append(idx)
+            record["combined_answer_indices"] = ordered
+        elif sorting_criteria == "random":
+            # Collect unique nodes and randomly shuffle
+            unique_indices = list(set(flat))
+            random.shuffle(unique_indices)
+            record["combined_answer_indices"] = unique_indices
+        else:
+            raise ValueError(f"Unknown sorting_criteria: {sorting_criteria}. Use 'voting', 'order', or 'random'.")
 
         data.append(record)
 

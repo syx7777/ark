@@ -124,7 +124,32 @@ class SearchInNeighborhoodTool(Tool):
         if edge_type:
             candidates = self._filter_by_edge_type(candidates, khop_edges_df, node.index, edge_type)
         if query and len(candidates) > 0:
-            candidates = filter_by_query(candidates, query)
+            if self.graph.search_mode == "embeddings":
+                candidate_indices = candidates["index"].to_list()
+                ranked_indices, ranked_scores = self.graph.search_nodes_by_indices(
+                    query, candidate_indices, k=self.MAX_RESULTS_SHOWN
+                )
+                if ranked_indices:
+                    score_map = {idx: score for idx, score in zip(ranked_indices, ranked_scores)}
+                    candidates = candidates.filter(pl.col("index").is_in(ranked_indices))
+                    candidates = candidates.with_columns(
+                        pl.col("index")
+                        .map_elements(lambda idx: score_map.get(idx, 0.0), return_dtype=pl.Float64)
+                        .alias("similarity")
+                    )
+                    candidates = candidates.sort("similarity", descending=True)
+                    candidates = candidates.with_columns(
+                        pl.col("similarity")
+                        .map_elements(
+                            lambda s: f"Similarity: {s:.3f}",
+                            return_dtype=pl.Utf8,
+                        )
+                        .alias("match_explanation")
+                    )
+                else:
+                    candidates = candidates.head(0)
+            else:
+                candidates = filter_by_query(candidates, query)
 
         if len(candidates) > 0:
             def edges_to_candidate(idx: int) -> list[str]:
@@ -138,8 +163,12 @@ class SearchInNeighborhoodTool(Tool):
                 )["type"].to_list()
 
             candidates = candidates.with_columns(
-                pl.col("index").map_elements(edges_to_candidate).alias("edges_to_candidate"),
-                pl.col("index").map_elements(edges_from_candidate).alias("edges_from_candidate"),
+                pl.col("index")
+                .map_elements(edges_to_candidate, return_dtype=pl.List(pl.Utf8))
+                .alias("edges_to_candidate"),
+                pl.col("index")
+                .map_elements(edges_from_candidate, return_dtype=pl.List(pl.Utf8))
+                .alias("edges_from_candidate"),
             )
         else:
             candidates = candidates.with_columns(

@@ -15,7 +15,12 @@ class LiteLLMModel:
             gpt_args["reasoning_effort"] = "medium"
 
         response = completion(
-            model=self.name, messages=messages, tools=tools, tool_choice=tool_choice, timeout=30, **gpt_args
+            model=self.name,
+            messages=messages,
+            tools=tools,
+            tool_choice=tool_choice,
+            timeout=30,
+            **gpt_args,
         )
         message = response["choices"][0]["message"]
 
