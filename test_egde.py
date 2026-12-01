@@ -22,6 +22,31 @@ def decision():
 
 
 class ValidationTest(unittest.TestCase):
+    def test_observation_creates_child_gap_and_resolves_parent(self):
+        explorer = Explorer.__new__(Explorer)
+        explorer.graph = GRAPH
+        explorer.gaps = {}; explorer.observations = {}; explorer.trace = []; explorer.calls = []
+        explorer.selected_nodes = []; explorer.final_stop_reason = ''
+        explorer.tools = {'search_in_graph': lambda args: 'Found [7] Candidate',
+                          'finish': lambda args: 'Exploration finished'}
+        first = decision()
+        second = decision()
+        second['new_gaps'] = [{'id': 'g2', 'kind': 'relation_connection',
+                               'subject': 'candidate 7', 'claim': 'Check its relation',
+                               'parent_id': 'g1'}]
+        second['updates'] = [{'id': 'g1', 'state': 'S', 'evidence_ids': ['o1'],
+                              'reason': 'Candidate 7 was observed'}]
+        second['selected_gap_id'] = 'g2'
+        explorer.plan = lambda question, feedback, step: copy.deepcopy((first, second)[step - 1])
+        explorer.choose_action = lambda question, plan, step, feedback: (
+            {'tool': 'search_in_graph', 'arguments': {'query': 'Candidate', 'size': 5}}
+            if step == 1 else {'tool': 'finish', 'arguments': {'comment': 'done'}})
+        self.assertEqual(explorer.run('Find the related candidate', max_steps=2), 'agent_finish')
+        self.assertEqual(explorer.gaps['g1']['state'], 'S')
+        self.assertEqual(explorer.gaps['g1']['evidence_ids'], ['o1'])
+        self.assertEqual(explorer.gaps['g2']['parent_id'], 'g1')
+        self.assertEqual(explorer.trace[1]['decision']['selected_gap_id'], 'g2')
+
     def test_long_history_has_bounded_working_view(self):
         explorer = Explorer.__new__(Explorer)
         explorer.gaps = {f'g{i}': {'id': f'g{i}', 'kind': 'condition_verification',
