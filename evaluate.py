@@ -64,6 +64,8 @@ def egde(row, directory, tool_cap=None, token_cap=None):
 def score(items, rows):
     weights = {r['id']: r['population_n'] / r['sample_n'] for r in rows}
     total = sum(weights[r['id']] for r in rows)
+    known = [r for r in rows if items[r['id']]['tokens'] is not None]
+    known_weight = sum(weights[r['id']] for r in known)
     def mean(fn):
         return sum(weights[r['id']] * fn(items[r['id']], r) for r in rows) / total
     return {'n': len(rows),
@@ -71,8 +73,9 @@ def score(items, rows):
             'gold_exposure_any': mean(lambda x, r: int(bool(x['exposed'] & set(r['gold'])))),
             'gold_exposure_recall': mean(lambda x, r: len(x['exposed'] & set(r['gold'])) / len(r['gold'])),
             'mean_tool_calls': mean(lambda x, r: x['tools']),
-            'mean_tokens': mean(lambda x, r: x['tokens'] or 0),
-            'missing_usage': sum(x['tokens'] is None for x in items.values())}
+            'mean_tokens': (sum(weights[r['id']] * items[r['id']]['tokens'] for r in known)
+                            / known_weight if known_weight else None),
+            'token_usage_n': len(known), 'missing_usage': len(rows) - len(known)}
 
 
 def main():
