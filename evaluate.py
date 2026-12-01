@@ -36,6 +36,8 @@ def egde(row, directory, tool_cap=None, token_cap=None):
     data = read(directory / str(row['id']) / 'trajectory.json')
     tokens = 0; missing_usage = False; tools = 0; pred = []; exposed = set()
     for event in data['trace']:
+        if tool_cap is not None and tools >= tool_cap:
+            break
         step = event['step']
         plan = directory / str(row['id']) / f'step_{step:02d}_plan.json'
         action = directory / str(row['id']) / f'step_{step:02d}_model.json'
@@ -48,8 +50,6 @@ def egde(row, directory, tool_cap=None, token_cap=None):
         else: tokens += turn_tokens
         if 'observation' not in event:
             continue
-        if tool_cap is not None and tools >= tool_cap:
-            break
         tools += 1
         name = event['decision']['action']['tool']
         if name in SEARCH:
