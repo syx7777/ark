@@ -1,0 +1,69 @@
+import copy
+import unittest
+from types import SimpleNamespace
+
+from egde import validate
+
+
+GRAPH = SimpleNamespace(node_types=['disease'], edge_types=['associated with'])
+
+
+def decision():
+    return {
+        'new_gaps': [{'id': 'g1', 'kind': 'candidate_discovery',
+                      'subject': '?disease', 'claim': 'Identify diseases'}],
+        'updates': [], 'selected_gap_id': 'g1',
+        'selection_reason': 'disambiguates candidates', 'decision_value': 'high',
+        'discrimination': 'high', 'solvability': 'high', 'query_cost': 'low',
+        'repetition_risk': 'low',
+        'expected_evidence': 'disease IDs',
+        'action': {'tool': 'search_in_graph', 'arguments': {'query': 'disease', 'size': 5}},
+    }
+
+
+class ValidationTest(unittest.TestCase):
+    def test_initial_gap_drives_original_tool(self):
+        validate(decision(), {}, {}, GRAPH)
+
+    def test_support_needs_observation(self):
+        d = decision(); d['updates'] = [{'id': 'g1', 'state': 'S',
+                                         'evidence_ids': [], 'reason': 'guess'}]
+        with self.assertRaises(ValueError): validate(d, {}, {}, GRAPH)
+
+    def test_unobserved_reference_rejected(self):
+        d = decision(); d['updates'] = [{'id': 'g1', 'state': 'S',
+                                         'evidence_ids': ['o9'], 'reason': 'seen'}]
+        with self.assertRaises(ValueError): validate(d, {}, {}, GRAPH)
+
+    def test_empty_result_is_not_contradiction(self):
+        d = decision(); d['updates'] = [{'id': 'g1', 'state': 'C',
+            'evidence_ids': ['o1'], 'reason': 'No candidate appeared'}]
+        observed = {'o1': {'result': "No nodes found for query: 'disease'"}}
+        with self.assertRaises(ValueError): validate(d, {}, observed, GRAPH)
+
+    def test_explicit_contradiction_has_provenance(self):
+        d = decision(); d['updates'] = [{'id': 'g1', 'state': 'C',
+            'evidence_ids': ['o1'], 'reason': 'The description rules it out',
+            'contradiction_quote': 'not compatible with yellow box'}]
+        observed = {'o1': {'result': 'Product is not compatible with yellow box.'}}
+        validate(d, {}, observed, GRAPH)
+
+    def test_retiring_duplicate_is_not_negative_evidence(self):
+        d = decision(); d['new_gaps'] = []
+        d['selected_gap_id'] = 'g2'
+        d['updates'] = [{'id': 'g1', 'state': 'U', 'evidence_ids': [],
+                         'lifecycle': 'retired', 'reason': 'duplicate'}]
+        existing = {'g1': {'active': True}, 'g2': {'active': True}}
+        validate(d, existing, {}, GRAPH)
+
+    def test_original_neighborhood_parameters(self):
+        d = decision(); d['action'] = {'tool': 'search_in_neighborhood',
+                                      'arguments': {'node_index': '4815',
+                                                    'edge_type': 'associated with'}}
+        validate(d, {}, {}, GRAPH)
+        self.assertEqual(d['action']['arguments']['node_index'], 4815)
+        bad = copy.deepcopy(d); bad['action']['arguments']['edge_type'] = 'a,b'
+        with self.assertRaises(ValueError): validate(bad, {}, {}, GRAPH)
+
+
+if __name__ == '__main__': unittest.main()
