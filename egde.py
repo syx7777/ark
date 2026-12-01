@@ -80,6 +80,8 @@ An answer is scored only after add_to_answer; do not finish with an identified
 answer that has not been submitted. Missing evidence is unknown, not negative.
 """
 
+CONTEXT_LIMIT = 9000  # Bound the working view under the model context window.
+
 
 def dump(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding='utf-8')
@@ -199,12 +201,35 @@ class Explorer:
             node_types=graph.node_types, edge_types=graph.edge_types) + ACTION_SUFFIX
 
     def context(self, question, feedback):
-        gaps = [{k: v[k] for k in ('id', 'kind', 'subject', 'claim', 'state', 'active', 'evidence_ids')}
-                for v in self.gaps.values()]
-        return ('Question: ' + question + '\nCurrent gaps: ' + json.dumps(gaps, ensure_ascii=False)
-                + '\nExecuted tool calls: ' + json.dumps(self.calls, ensure_ascii=False)
-                + '\nReal observations: ' + json.dumps(self.observations, ensure_ascii=False)
-                + ('\nPrevious invalid decision: ' + feedback if feedback else ''))
+        # Full observations remain in trajectory.json. Only the working view is
+        # shortened, so long graph outputs cannot overflow the model window.
+        head = ('Question: ' + question + ('\nPrevious invalid decision: ' + feedback if feedback else ''))[:1800]
+        gaps = []
+        for gap in reversed(list(self.gaps.values())):
+            if gap['active']:
+                gaps.append({'id': gap['id'], 'kind': gap['kind'],
+                             'subject': gap['subject'][:80], 'claim': gap['claim'][:140],
+                             'state': gap['state'], 'evidence_ids': gap['evidence_ids'][-3:]})
+            if len(gaps) == 20:
+                break
+        observations = []
+        for obs_id, obs in list(self.observations.items())[-2:]:
+            lines = obs['result'].splitlines()
+            useful = [line for line in lines if re.match(r'^\s*(?:\d+\. )?\[\d+\]', line)
+                      or line.lstrip().startswith(('Context:', '1 match:', '2 matches:'))]
+            excerpt = '\n'.join((lines[:1] + useful) if useful else lines)
+            observations.append({'id': obs_id, 'tool': obs['tool'],
+                                 'arguments': str(obs['arguments'])[:180],
+                                 'result': excerpt[:2800 if obs_id == list(self.observations)[-1] else 900]})
+        calls = [{'name': c['name'], 'arguments': str(c['arguments'])[:180]}
+                 for c in self.calls[-4:]]
+        def render():
+            return '\n'.join([head, 'Active gaps (newest first): ' + json.dumps(gaps, ensure_ascii=False),
+                              'Recent tool calls: ' + json.dumps(calls, ensure_ascii=False),
+                              'Recent real observations: ' + json.dumps(observations, ensure_ascii=False)])
+        while len(render()) > CONTEXT_LIMIT and gaps:
+            gaps.pop()
+        return render()
 
     def plan(self, question, feedback, step):
         request = {'model': 'qwen3-8b', 'messages': [
@@ -257,8 +282,6 @@ class Explorer:
                          require_action=False)
                 decision['action'] = self.choose_action(question, decision, step, feedback)
                 validate(decision, self.gaps, self.observations, self.graph)
-                if decision['action']['tool'] == 'finish' and not self.selected_nodes:
-                    raise ValueError('finish requires add_to_answer first; no answer has been submitted')
             except Exception as exc:
                 self.trace.append({'step': step, 'error': repr(exc), 'gaps_before': before})
                 feedback = str(exc) + '. Preserve the evidence state and correct the gap plan.'

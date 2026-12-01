@@ -2,7 +2,7 @@ import copy
 import unittest
 from types import SimpleNamespace
 
-from egde import validate
+from egde import CONTEXT_LIMIT, Explorer, validate
 
 
 GRAPH = SimpleNamespace(node_types=['disease'], edge_types=['associated with'])
@@ -22,6 +22,23 @@ def decision():
 
 
 class ValidationTest(unittest.TestCase):
+    def test_long_history_has_bounded_working_view(self):
+        explorer = Explorer.__new__(Explorer)
+        explorer.gaps = {f'g{i}': {'id': f'g{i}', 'kind': 'condition_verification',
+                                  'subject': '?node', 'claim': 'check relation ' * 50,
+                                  'state': 'U', 'active': True, 'evidence_ids': []}
+                         for i in range(40)}
+        explorer.observations = {f'o{i}': {'tool': 'search_in_graph',
+                                          'arguments': {'query': 'node'},
+                                          'result': 'Found nodes\n' + '[1] Candidate\n' * 500}
+                                 for i in range(40)}
+        explorer.calls = [{'name': 'search_in_graph', 'arguments': {'query': 'node'}}] * 40
+        view = explorer.context('Find a candidate', '')
+        self.assertLessEqual(len(view), CONTEXT_LIMIT)
+        self.assertIn('"id": "o39"', view)
+        self.assertIn('"id": "g39"', view)
+        self.assertNotIn('"id": "o0"', view)
+
     def test_initial_gap_drives_original_tool(self):
         validate(decision(), {}, {}, GRAPH)
 
