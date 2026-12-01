@@ -226,7 +226,7 @@ class Explorer:
             raise ValueError('planner did not select exactly one evidence gap')
         return json.loads(calls[0]['function']['arguments'])
 
-    def choose_action(self, question, decision, step):
+    def choose_action(self, question, decision, step, feedback):
         gap_id = decision['selected_gap_id']
         selected = next((g for g in decision['new_gaps'] if g['id'] == gap_id),
                         self.gaps.get(gap_id))
@@ -234,7 +234,7 @@ class Explorer:
                    'selection_reason': decision['selection_reason'],
                    'expected_evidence': decision['expected_evidence']}
         messages = [{'role': 'system', 'content': self.action_system},
-                    {'role': 'user', 'content': self.context(question, '') +
+                    {'role': 'user', 'content': self.context(question, feedback) +
                      '\nSELECTED EVIDENCE GAP FOR THIS ACTION: ' +
                      json.dumps(details, ensure_ascii=False)}]
         self.model.calls = step - 1  # Match raw action files to trajectory step IDs.
@@ -255,8 +255,10 @@ class Explorer:
                 decision = self.plan(question, feedback, step)
                 validate(decision, self.gaps, self.observations, self.graph,
                          require_action=False)
-                decision['action'] = self.choose_action(question, decision, step)
+                decision['action'] = self.choose_action(question, decision, step, feedback)
                 validate(decision, self.gaps, self.observations, self.graph)
+                if decision['action']['tool'] == 'finish' and not self.selected_nodes:
+                    raise ValueError('finish requires add_to_answer first; no answer has been submitted')
             except Exception as exc:
                 self.trace.append({'step': step, 'error': repr(exc), 'gaps_before': before})
                 feedback = str(exc) + '. Preserve the evidence state and correct the gap plan.'
