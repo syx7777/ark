@@ -98,6 +98,8 @@ def validate(decision, gaps, observations, graph):
         update['id'] = str(update['id'])
         update['evidence_ids'] = [str(ref) for ref in update['evidence_ids']]
         update.setdefault('reason', '')
+        if update['state'] == 'retired' and update.get('lifecycle') == 'retired':
+            update['state'] = 'U'
         update['state'] = {'supported': 'S', 'unknown': 'U',
                            'contradicted': 'C'}.get(update['state'], update['state'])
         if update['id'] not in ids or update['state'] not in STATES:
@@ -216,7 +218,8 @@ class Explorer:
             for item in decision['updates']:
                 gap = self.gaps[item['id']]
                 gap.update(state=item['state'], evidence_ids=item['evidence_ids'],
-                           active=item.get('lifecycle', 'active') == 'active')
+                           active=(item['lifecycle'] == 'active') if 'lifecycle' in item
+                           else gap['active'])
                 revision = item.get('revision')
                 if isinstance(revision, str) and len(revision) >= 10:
                     gap['claim'] = revision
