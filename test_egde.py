@@ -45,18 +45,29 @@ class ValidationTest(unittest.TestCase):
     def test_support_needs_observation(self):
         d = decision(); d['updates'] = [{'id': 'g1', 'state': 'S',
                                          'evidence_ids': [], 'reason': 'guess'}]
-        with self.assertRaises(ValueError): validate(d, {}, {}, GRAPH)
+        validate(d, {}, {}, GRAPH)
+        self.assertEqual(d['updates'][0]['state'], 'U')
 
     def test_unobserved_reference_rejected(self):
         d = decision(); d['updates'] = [{'id': 'g1', 'state': 'S',
                                          'evidence_ids': ['o9'], 'reason': 'seen'}]
-        with self.assertRaises(ValueError): validate(d, {}, {}, GRAPH)
+        validate(d, {}, {}, GRAPH)
+        self.assertEqual(d['updates'][0]['state'], 'U')
+        self.assertEqual(d['updates'][0]['evidence_ids'], [])
 
     def test_empty_result_is_not_contradiction(self):
         d = decision(); d['updates'] = [{'id': 'g1', 'state': 'C',
             'evidence_ids': ['o1'], 'reason': 'No candidate appeared'}]
         observed = {'o1': {'result': "No nodes found for query: 'disease'"}}
-        with self.assertRaises(ValueError): validate(d, {}, observed, GRAPH)
+        validate(d, {}, observed, GRAPH)
+        self.assertEqual(d['updates'][0]['state'], 'U')
+
+    def test_unknown_gap_update_is_ignored(self):
+        d = decision(); d['updates'] = [{'id': 'g99', 'state': 'U',
+                                         'evidence_ids': [], 'reason': 'stale reference'}]
+        validate(d, {}, {}, GRAPH)
+        self.assertEqual(d['updates'], [])
+        self.assertIn('unknown gap', d['normalizations'][0])
 
     def test_explicit_contradiction_has_provenance(self):
         d = decision(); d['updates'] = [{'id': 'g1', 'state': 'C',

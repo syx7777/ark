@@ -115,24 +115,27 @@ def validate(decision, gaps, observations, graph, require_action=True):
     decision['selected_gap_id'] = str(decision['selected_gap_id'])
     if not ids or decision['selected_gap_id'] not in ids:
         raise ValueError('action must select an existing or new gap')
+    normalized = []
+    kept_updates = []
     for update in decision['updates']:
         update['id'] = str(update['id'])
         update['evidence_ids'] = [str(ref) for ref in update['evidence_ids']]
         update.setdefault('reason', '')
+        if update['id'] not in ids:
+            normalized.append(f"ignored update for unknown gap {update['id']}")
+            continue
         if update['state'] == 'retired' and update.get('lifecycle') == 'retired':
             update['state'] = 'U'
         update['state'] = {'supported': 'S', 'unknown': 'U',
                            'contradicted': 'C'}.get(update['state'], update['state'])
-        if update['id'] not in ids or update['state'] not in STATES:
+        if update['state'] not in STATES:
             raise ValueError('invalid gap update')
         if update.get('lifecycle', 'active') not in ('active', 'retired'):
             raise ValueError('invalid gap lifecycle')
-        if not set(update['evidence_ids']).issubset(observations):
-            raise ValueError('unknown evidence reference')
+        update['evidence_ids'] = [ref for ref in update['evidence_ids'] if ref in observations]
         if update['state'] != 'U' and not update['evidence_ids']:
-            raise ValueError('S/C require observation provenance')
-        if update['state'] == 'C' and not update['reason']:
-            raise ValueError('contradiction requires an explicit reason')
+            normalized.append(f"{update['id']}: unsupported {update['state']} changed to U")
+            update['state'] = 'U'
         if update['state'] == 'C':
             quote = update.get('contradiction_quote', '').strip()
             sources = [observations[ref]['result'] for ref in update['evidence_ids']]
@@ -141,7 +144,13 @@ def validate(decision, gaps, observations, graph, require_action=True):
                     or 'found no results' in quote.lower()
                     or not re.search(r'\b(no|not|without|lacks|absent|incompatible|different)\b',
                                      quote, flags=re.IGNORECASE)):
-                raise ValueError('C requires an exact explicit contradiction quote; absence stays U')
+                normalized.append(f"{update['id']}: unverified C changed to U")
+                update['state'] = 'U'
+                update['evidence_ids'] = []
+        kept_updates.append(update)
+    decision['updates'] = kept_updates
+    if normalized:
+        decision.setdefault('normalizations', []).extend(normalized)
     if not require_action:
         return
     action = decision['action']
@@ -331,6 +340,7 @@ def main():
     parser.add_argument('--sample', type=Path, required=True)
     parser.add_argument('--run', type=Path, required=True)
     parser.add_argument('--limit', type=int, default=0)
+    parser.add_argument('--max-steps', type=int, default=30)
     parser.add_argument('--workers', type=int, default=4)
     args = parser.parse_args()
     args.run.mkdir(parents=True, exist_ok=False)
@@ -339,7 +349,7 @@ def main():
     graph = Graph(args.dataset, args.graph)
     dump(args.run / 'config.json', {'dataset': args.dataset, 'sample': str(args.sample),
          'graph': str(args.graph), 'limit': args.limit, 'workers': args.workers,
-         'max_steps': 30,
+         'max_steps': args.max_steps,
          'model': 'qwen3-8b', 'temperature': 0.6, 'top_p': 0.95, 'top_k': 20,
          'action_max_tokens': 4096, 'planner_max_tokens': 2048,
          'planner_thinking': False, 'action_thinking': True,
@@ -349,7 +359,7 @@ def main():
         agent = Explorer(graph, qdir); started = time.time()
         error = None
         try:
-            stop = agent.run(row['question'])
+            stop = agent.run(row['question'], max_steps=args.max_steps)
         except Exception as exc:
             stop = 'runner_error'; error = repr(exc)
             agent.final_stop_reason = error

@@ -21,5 +21,5 @@ fi
 $PY /graph/suyongxin/ark-egde/egde.py \
   --dataset "$DATASET" --graph "$GRAPH" \
   --sample "$ROOT/scripts/${DATASET}_smoke_sample.json" \
-  --run "$RUN/output" > "$RUN/stdout.log" 2>&1
+  --run "$RUN/output" --max-steps 12 > "$RUN/stdout.log" 2>&1
 echo "$RUN"
