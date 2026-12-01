@@ -1,6 +1,8 @@
-# Exp 2：Evidence-Gap-Driven Exploration（EGDE）事前协议
+# Exp 2：Evidence-Gap-Driven Exploration（EGDE）协议与运行记录
 
 日期：2026-12-01。此 Exp 2 是 ARK 探索范式对照，**不是**本项目既有的 E2「内外图性质统计」。远程代码分支 `experiment/evidence-gap-driven` 从官方 ARK `8d3191b9de1ebf05a69ff88821edd08fc050760b` 创建独立 worktree；原 checkout、E14 轨迹及结果只读。
+
+初版事前协议保留在分支历史；下文如实记录首轮失败后的工程修订。首次运行曾暴露 PRIME `6481`（E14 `confirm` 分区）等长轨迹的上下文溢出，修订版沿用同一冻结样本，因此该题不作为独立确认案例。
 
 ## 问题和方法
 
