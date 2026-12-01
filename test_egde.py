@@ -56,6 +56,13 @@ class ValidationTest(unittest.TestCase):
         existing = {'g1': {'active': True}, 'g2': {'active': True}}
         validate(d, existing, {}, GRAPH)
 
+    def test_repeated_gap_id_is_idempotent(self):
+        d = decision()
+        existing = {'g1': {'kind': 'candidate_discovery', 'subject': '?disease',
+                           'claim': 'Identify diseases', 'active': True}}
+        validate(d, existing, {}, GRAPH)
+        self.assertEqual(d['new_gaps'], [])
+
     def test_original_neighborhood_parameters(self):
         d = decision(); d['action'] = {'tool': 'search_in_neighborhood',
                                       'arguments': {'node_index': '4815',

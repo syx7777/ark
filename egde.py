@@ -60,6 +60,9 @@ Use the required update_and_select_gap function once. Gaps are the units of
 exploration; graph nodes and edges are means to obtain evidence. Initially parse
 the question into atomic candidate_discovery, relation_connection, and/or
 condition_verification gaps. Subjects may be candidate IDs, sets or unknown variables.
+For "X related to A and satisfying B", separate discovery of A, the A-X relation,
+and verification of B. You choose their order. new_gaps contains only NEW IDs;
+use updates for existing gaps, never restate them in new_gaps.
 As observations arrive, create, refine, revise, resolve, or retire gaps. S means
 supported, U unknown, C explicitly contradicted. S/C must cite observation IDs.
 Missing or filtered results remain U. For C, quote exact negative text in
@@ -90,15 +93,23 @@ def validate(decision, gaps, observations, graph, require_action=True):
             raise ValueError(f'missing decision field: {field}')
     new = decision['new_gaps']
     ids = set(gaps)
+    unique = []
     for item in new:
         item['id'] = str(item['id'])
         if item.get('parent_id') is not None:
             item['parent_id'] = str(item['parent_id'])
+        if item['id'] in gaps:
+            old = gaps[item['id']]
+            if all(old[k] == item[k] for k in ('kind', 'subject', 'claim')):
+                continue  # Idempotent restatement, not a new gap.
+            raise ValueError('existing gap ID has a different claim')
         if item['id'] in ids or item['kind'] not in KINDS or not item['claim']:
             raise ValueError('invalid or duplicate gap')
         if item.get('parent_id') and item['parent_id'] not in ids:
             raise ValueError('missing parent gap')
         ids.add(item['id'])
+        unique.append(item)
+    decision['new_gaps'] = unique
     decision['selected_gap_id'] = str(decision['selected_gap_id'])
     if not ids or decision['selected_gap_id'] not in ids:
         raise ValueError('action must select an existing or new gap')
