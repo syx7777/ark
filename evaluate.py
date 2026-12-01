@@ -34,14 +34,18 @@ def baseline(row, directory):
 
 def egde(row, directory, tool_cap=None, token_cap=None):
     data = read(directory / str(row['id']) / 'trajectory.json')
-    tokens = 0; tools = 0; pred = []; exposed = set()
+    tokens = 0; missing_usage = False; tools = 0; pred = []; exposed = set()
     for event in data['trace']:
         step = event['step']
-        raw = directory / str(row['id']) / f'step_{step:02d}_model.json'
-        turn_tokens = read(raw)['raw_response'].get('usage', {}).get('total_tokens') if raw.exists() else None
+        plan = directory / str(row['id']) / f'step_{step:02d}_plan.json'
+        action = directory / str(row['id']) / f'step_{step:02d}_model.json'
+        parts = [read(path)['raw_response'].get('usage', {}).get('total_tokens')
+                 for path in (plan, action) if path.exists()]
+        turn_tokens = sum(parts) if parts and all(isinstance(x, int) for x in parts) else None
         if token_cap is not None and (turn_tokens is None or tokens + turn_tokens > token_cap):
             break
-        tokens += turn_tokens or 0
+        if turn_tokens is None: missing_usage = True
+        else: tokens += turn_tokens
         if 'observation' not in event:
             continue
         if tool_cap is not None and tools >= tool_cap:
@@ -54,7 +58,7 @@ def egde(row, directory, tool_cap=None, token_cap=None):
             for node in map(int, ID.findall(event['observation'])):
                 if node not in pred: pred.append(node)
     return {'pred': pred, 'exposed': exposed, 'tools': tools,
-            'tokens': tokens, 'status': data['status']}
+            'tokens': None if missing_usage else tokens, 'status': data['status']}
 
 
 def score(items, rows):

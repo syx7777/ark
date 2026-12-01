@@ -10,12 +10,14 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+import requests
+
 ARK = Path('/graph/suyongxin/ark-egde')
 E13 = Path('/graph/suyongxin/GraphWit-method-eval/experiments/E13_ark_training_free/scripts')
 sys.path[:0] = [str(ARK), str(E13)]
 os.chdir(ARK)
 
-from run_full_thinking_agent import ThinkingModel, ModelNoToolCall  # noqa: E402
+from run_full_thinking_agent import ThinkingModel  # noqa: E402
 from src.agents.graph_explorer.tools.search_in_graph import SearchInGraphTool  # noqa: E402
 from src.agents.graph_explorer.tools.search_in_neighborhood import SearchInNeighborhoodTool  # noqa: E402
 from src.agents.graph_explorer.tools.add_to_answers import AddToAnswer  # noqa: E402
@@ -26,47 +28,53 @@ TOOLS = (SearchInGraphTool, SearchInNeighborhoodTool, AddToAnswer, FinishTool)
 KINDS = {'candidate_discovery', 'relation_connection', 'condition_verification'}
 STATES = {'S', 'U', 'C'}
 
-SYSTEM = """You are the ARK graph explorer. Find graph nodes answering the question.
-Node types: {node_types}
-Edge types: {edge_types}
-Use edge_type only as ONE exact string from this list, or omit it. node_index
-must be an integer. Gap state must be exactly S, U, or C (not an English word).
-search_in_graph accepts ONLY query and integer size; do not pass node_type there.
-The original tools are search_in_graph(query, size<=30),
-search_in_neighborhood(node_index, query?, node_type?, edge_type?) (returns at most 20),
-add_to_answer(answer_nodes=[{{node_index, reasoning}}]), finish(comment?).
-At EVERY turn output ONE plain JSON object, without markdown or tool_call tags.
-Do not directly call any tool. The object must have these fields:
-new_gaps: array of {{id,kind,subject,claim,parent_id?}};
-updates: array of {{id,state,evidence_ids,reason,revision?,lifecycle?,contradiction_quote?}};
-selected_gap_id, selection_reason, decision_value, discrimination,
-solvability, query_cost, repetition_risk, expected_evidence;
-action: {{tool,arguments}}; stop_reason (when finishing).
-The runner validates the JSON and executes the ONE original tool in action.
-Evidence gaps are your units of decision; nodes/relations are means to obtain evidence.
-Initially parse the question into candidate_discovery, relation_connection and/or
-condition_verification gaps as needed. A subject may be a candidate ID, candidate set,
-or unbound variable. Add, refine, revise or invalidate gaps as observations arrive.
-To invalidate a redundant or superseded gap, update it with lifecycle="retired",
-state="U" and a reason. Retiring is distinct from a factual contradiction C.
-Keep each gap atomic: one candidate discovery, relation, or condition. For a question
-with several constraints, create separate gaps; do not mark a combined claim S when
-only one part has been observed.
-Use S=supported, U=unknown, C=contradicted. Cite observation IDs for S/C. An empty
-or filtered result is U, never proof of absence. Only mark C for an explicit observed
-conflict. Do not infer an edge merely because both endpoint nodes were returned.
-For C, provide contradiction_quote copied exactly from an observation; it must
-state an explicit conflict. Missing results or missing attributes remain U.
-Select the next gap yourself using decision value, discrimination, solvability,
-query cost, and repetition risk. Ground it in a specific query and say what evidence
-would resolve it. Do not use a fixed order. Do not repeat identical calls without a
-reason. For add_to_answer and finish, select the decisive gap and explain sufficiency
-or remaining unknowns. Submit candidate nodes only after considering all question
-constraints. A candidate is not in the scored answer until add_to_answer is called;
-do not finish with an identified answer that has not been submitted. If evidence
-remains incomplete at budget exhaustion, the runner retains
-the submitted answer under the original evaluation protocol and records open gaps.
-Never use gold answers; only the observations below are available.
+PLAN_TOOL = {'type': 'function', 'function': {
+    'name': 'update_and_select_gap',
+    'description': 'Evolve the evidence gaps and select the next one to investigate.',
+    'parameters': {'type': 'object', 'properties': {
+        'new_gaps': {'type': 'array', 'items': {'type': 'object', 'properties': {
+            'id': {'type': 'string'}, 'kind': {'type': 'string', 'enum': sorted(KINDS)},
+            'subject': {'type': 'string'}, 'claim': {'type': 'string'},
+            'parent_id': {'type': 'string'},
+        }, 'required': ['id', 'kind', 'subject', 'claim']}},
+        'updates': {'type': 'array', 'items': {'type': 'object', 'properties': {
+            'id': {'type': 'string'}, 'state': {'type': 'string', 'enum': ['S', 'U', 'C']},
+            'evidence_ids': {'type': 'array', 'items': {'type': 'string'}},
+            'reason': {'type': 'string'}, 'revision': {'type': 'string'},
+            'lifecycle': {'type': 'string', 'enum': ['active', 'retired']},
+            'contradiction_quote': {'type': 'string'},
+        }, 'required': ['id', 'state', 'evidence_ids', 'reason']}},
+        'selected_gap_id': {'type': 'string'}, 'selection_reason': {'type': 'string'},
+        'decision_value': {'type': 'string'}, 'discrimination': {'type': 'string'},
+        'solvability': {'type': 'string'}, 'query_cost': {'type': 'string'},
+        'repetition_risk': {'type': 'string'}, 'expected_evidence': {'type': 'string'},
+        'stop_reason': {'type': 'string'},
+    }, 'required': ['new_gaps', 'updates', 'selected_gap_id', 'selection_reason',
+                   'decision_value', 'discrimination', 'solvability', 'query_cost',
+                   'repetition_risk', 'expected_evidence']},
+}}
+
+PLAN_SYSTEM = """You manage evidence gaps for an ARK graph explorer.
+Node types: {node_types}. Edge types: {edge_types}.
+Use the required update_and_select_gap function once. Gaps are the units of
+exploration; graph nodes and edges are means to obtain evidence. Initially parse
+the question into atomic candidate_discovery, relation_connection, and/or
+condition_verification gaps. Subjects may be candidate IDs, sets or unknown variables.
+As observations arrive, create, refine, revise, resolve, or retire gaps. S means
+supported, U unknown, C explicitly contradicted. S/C must cite observation IDs.
+Missing or filtered results remain U. For C, quote exact negative text in
+contradiction_quote. Retire redundant gaps with lifecycle=retired and state=U.
+Choose the next ACTIVE gap using decision value, discrimination, solvability,
+query cost and repetition risk. Describe the evidence needed for that gap.
+Do not use a fixed constraint order. Do not use gold answers.
+"""
+
+ACTION_SUFFIX = """\nEGDE action rule: the evidence gap below has just been selected.
+Use exactly ONE of the original four ARK tools to investigate that gap, add a
+verified answer, or finish if sufficient. Choose parameters yourself. Do not
+investigate an unrelated gap. Use one exact known edge type, or omit edge_type.
+An answer is scored only after add_to_answer; do not finish with an identified
+answer that has not been submitted. Missing evidence is unknown, not negative.
 """
 
 
@@ -74,10 +82,10 @@ def dump(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding='utf-8')
 
 
-def validate(decision, gaps, observations, graph):
+def validate(decision, gaps, observations, graph, require_action=True):
     for field in ('new_gaps', 'updates', 'selected_gap_id', 'selection_reason',
                   'decision_value', 'discrimination', 'solvability', 'query_cost',
-                  'repetition_risk', 'expected_evidence', 'action'):
+                  'repetition_risk', 'expected_evidence') + (('action',) if require_action else ()):
         if field not in decision:
             raise ValueError(f'missing decision field: {field}')
     new = decision['new_gaps']
@@ -121,6 +129,8 @@ def validate(decision, gaps, observations, graph):
                     or not re.search(r'\b(no|not|without|lacks|absent|incompatible|different)\b',
                                      quote, flags=re.IGNORECASE)):
                 raise ValueError('C requires an exact explicit contradiction quote; absence stays U')
+    if not require_action:
+        return
     action = decision['action']
     selected = decision['selected_gap_id']
     if selected in gaps and not gaps[selected].get('active', True) and not any(
@@ -161,7 +171,9 @@ def validate(decision, gaps, observations, graph):
 class Explorer:
     def __init__(self, graph, run_dir):
         self.graph = graph
+        self.run_dir = run_dir
         self.model = ThinkingModel('qwen', run_dir)
+        self.plan_usage = {}
         self.tools = {cls.name(): cls(graph) for cls in TOOLS}
         self.selected_nodes = []
         self.selected_nodes_reasoning = []
@@ -170,19 +182,57 @@ class Explorer:
         self.trace = []
         self.calls = []
         self.final_stop_reason = ''
-        self.system = SYSTEM.format(node_types=graph.node_types, edge_types=graph.edge_types)
+        self.plan_system = PLAN_SYSTEM.format(node_types=graph.node_types,
+                                              edge_types=graph.edge_types)
+        self.action_system = (ARK / 'prompts/system_prompt.md').read_text(encoding='utf-8').format(
+            node_types=graph.node_types, edge_types=graph.edge_types) + ACTION_SUFFIX
 
     def context(self, question, feedback):
         gaps = [{k: v[k] for k in ('id', 'kind', 'subject', 'claim', 'state', 'active', 'evidence_ids')}
                 for v in self.gaps.values()]
-        return [
-            {'role': 'system', 'content': self.system},
-            {'role': 'user', 'content': 'Question: ' + question + '\nCurrent gaps: ' +
-             json.dumps(gaps, ensure_ascii=False) + '\nExecuted tool calls: ' +
-             json.dumps(self.calls, ensure_ascii=False) + '\nReal observations: ' +
-             json.dumps(self.observations, ensure_ascii=False) +
-             ('\nCorrect the previous invalid decision: ' + feedback if feedback else '')},
-        ]
+        return ('Question: ' + question + '\nCurrent gaps: ' + json.dumps(gaps, ensure_ascii=False)
+                + '\nExecuted tool calls: ' + json.dumps(self.calls, ensure_ascii=False)
+                + '\nReal observations: ' + json.dumps(self.observations, ensure_ascii=False)
+                + ('\nPrevious invalid decision: ' + feedback if feedback else ''))
+
+    def plan(self, question, feedback, step):
+        request = {'model': 'qwen3-8b', 'messages': [
+            {'role': 'system', 'content': self.plan_system},
+            {'role': 'user', 'content': self.context(question, feedback)}],
+            'tools': [PLAN_TOOL], 'tool_choice': 'required',
+            'chat_template_kwargs': {'enable_thinking': False},
+            'temperature': 0.6, 'top_p': 0.95, 'top_k': 20,
+            'seed': 0, 'max_tokens': 2048}
+        response = requests.post('http://127.0.0.1:8001/v1/chat/completions',
+                                 json=request, timeout=360)
+        response.raise_for_status()
+        raw = response.json()
+        dump(self.run_dir / f'step_{step:02d}_plan.json',
+             {'request': request, 'raw_response': raw})
+        self.plan_usage[step] = raw.get('usage', {})
+        calls = raw['choices'][0]['message'].get('tool_calls') or []
+        if len(calls) != 1 or calls[0]['function']['name'] != 'update_and_select_gap':
+            raise ValueError('planner did not select exactly one evidence gap')
+        return json.loads(calls[0]['function']['arguments'])
+
+    def choose_action(self, question, decision, step):
+        gap_id = decision['selected_gap_id']
+        selected = next((g for g in decision['new_gaps'] if g['id'] == gap_id),
+                        self.gaps.get(gap_id))
+        details = {'id': gap_id, 'gap': selected,
+                   'selection_reason': decision['selection_reason'],
+                   'expected_evidence': decision['expected_evidence']}
+        messages = [{'role': 'system', 'content': self.action_system},
+                    {'role': 'user', 'content': self.context(question, '') +
+                     '\nSELECTED EVIDENCE GAP FOR THIS ACTION: ' +
+                     json.dumps(details, ensure_ascii=False)}]
+        self.model.calls = step - 1  # Match raw action files to trajectory step IDs.
+        response = self.model.forward(messages, [tool.schema() for tool in self.tools.values()],
+                                      tool_choice='required')
+        if len(response.tool_calls) != 1:
+            raise ValueError('one selected gap requires exactly one ARK tool action')
+        call = response.tool_calls[0].function
+        return {'tool': call.name, 'arguments': json.loads(call.arguments)}
 
     def run(self, question, max_steps=30):
         stop = 'budget_exhausted'
@@ -191,22 +241,14 @@ class Explorer:
         for step in range(1, max_steps + 1):
             before = json.loads(json.dumps(self.gaps))
             try:
-                messages = self.context(question, feedback)
-                try:
-                    response = self.model.forward(messages, [])
-                    if len(response.tool_calls) != 1 or response.tool_calls[0].function.name != 'decide_evidence_gap':
-                        raise ValueError('expected exactly one gap decision')
-                    decision = json.loads(response.tool_calls[0].function.arguments)
-                except ModelNoToolCall:
-                    raw = self.model.raw_records[-1]['raw_generated_text']
-                    plain = re.sub(r'<think>.*?</think>', '', raw, flags=re.DOTALL).strip()
-                    plain = re.sub(r'^```(?:json)?\s*|\s*```$', '', plain).strip()
-                    decision = json.loads(plain)
+                decision = self.plan(question, feedback, step)
+                validate(decision, self.gaps, self.observations, self.graph,
+                         require_action=False)
+                decision['action'] = self.choose_action(question, decision, step)
                 validate(decision, self.gaps, self.observations, self.graph)
             except Exception as exc:
                 self.trace.append({'step': step, 'error': repr(exc), 'gaps_before': before})
-                feedback = (str(exc) + '. Keep the same evidence state. Output ONE '
-                            'plain JSON object with action inside; do not directly call a tool.')
+                feedback = str(exc) + '. Preserve the evidence state and correct the gap plan.'
                 invalid_streak += 1
                 if invalid_streak >= 4:
                     stop = 'invalid_decision'; break
@@ -263,7 +305,9 @@ def main():
          'graph': str(args.graph), 'limit': args.limit, 'workers': args.workers,
          'max_steps': 30,
          'model': 'qwen3-8b', 'temperature': 0.6, 'top_p': 0.95, 'top_k': 20,
-         'max_tokens': 4096, 'seed': 0, 'search_mode': 'bm25'})
+         'action_max_tokens': 4096, 'planner_max_tokens': 2048,
+         'planner_thinking': False, 'action_thinking': True,
+         'seed': 0, 'search_mode': 'bm25'})
     def one(row):
         qdir = args.run / str(row['id']); qdir.mkdir()
         agent = Explorer(graph, qdir); started = time.time()
@@ -274,7 +318,8 @@ def main():
             stop = 'runner_error'; error = repr(exc)
             agent.final_stop_reason = error
         prediction = [int(node.index) for node in agent.selected_nodes]
-        usage = [r['raw_response'].get('usage', {}) for r in agent.model.raw_records]
+        usage = {'planner': agent.plan_usage,
+                 'action': [r['raw_response'].get('usage', {}) for r in agent.model.raw_records]}
         item = {'id': row['id'], 'question': row['question'], 'gold': row['gold'],
                 'stratum': row['stratum'], 'partition': row['partition'],
                 'pred': prediction, 'hit1': int(bool(prediction) and prediction[0] in row['gold']),
