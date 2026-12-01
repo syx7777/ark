@@ -326,7 +326,10 @@ class Explorer:
                                'observation_id': observation_id, 'observation': result})
             if name == 'finish':
                 stop = 'agent_finish'
-                self.final_stop_reason = decision.get('stop_reason') or args.get('comment', '')
+                reason = decision.get('stop_reason')
+                if not reason or str(reason).strip().lower() in {'none', 'null', 'n/a'}:
+                    reason = args.get('comment') or 'agent_finish'
+                self.final_stop_reason = reason
                 break
         if not self.final_stop_reason:
             self.final_stop_reason = stop
