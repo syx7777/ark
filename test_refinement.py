@@ -50,6 +50,7 @@ class RefinementTest(unittest.TestCase):
                'required_for': [4], 'probe': probe}
         selected = [SimpleNamespace(index=4)]
         self.assertEqual(stop_blocker({'g1': gap}, selected, {}, self.schema)[0], 'g1')
+        self.assertEqual(stop_blocker({'g1': gap}, [], {}, self.schema)[0], 'g1')
         state = ExplorationState()
         state.record('g1', probe, 'o1', 'Search around [1] X found no results')
         self.assertIsNone(stop_blocker({'g1': gap}, selected,

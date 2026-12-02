@@ -166,7 +166,7 @@ def stop_blocker(gaps, selected_nodes, seen_searches, schema):
         if not gap.get('active') or gap['state'] != 'U' or not gap.get('required'):
             continue
         required_for = set(gap.get('required_for', []))
-        if required_for and not required_for & answer_ids:
+        if required_for and answer_ids and not required_for & answer_ids:
             continue
         probe = gap.get('probe')
         if not probe or probe.get('tool') not in SEARCH:
