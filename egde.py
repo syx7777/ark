@@ -24,7 +24,7 @@ from src.agents.graph_explorer.tools.search_in_neighborhood import SearchInNeigh
 from src.agents.graph_explorer.tools.add_to_answers import AddToAnswer  # noqa: E402
 from src.agents.graph_explorer.tools.finish import FinishTool  # noqa: E402
 from src.core.graph import Graph  # noqa: E402
-from refinement_core import (ExplorationState, GraphSchema, TokenBudget,
+from refinement_core import (SEARCH, ExplorationState, GraphSchema, TokenBudget,
                              TokenBudgetExhausted, search_key, stop_blocker)
 
 TOOLS = (SearchInGraphTool, SearchInNeighborhoodTool, AddToAnswer, FinishTool)
@@ -138,6 +138,7 @@ def validate_extensions(decision, gaps, observations, schema, features):
                         f'ignored nonexistent binding {node}')
                     continue
                 if source and (source not in observations
+                               or observations[source].get('tool') not in SEARCH
                                or f'[{node}]' not in observations[source]['result']):
                     binding.pop('evidence_id')
                     decision.setdefault('normalizations', []).append(

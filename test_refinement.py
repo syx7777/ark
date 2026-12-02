@@ -81,8 +81,12 @@ class RefinementTest(unittest.TestCase):
         decision = {'new_gaps': [{'id': 'g1', 'bindings': [
             {'role': 'candidate', 'node_index': 1, 'evidence_id': 'o1'}],
             'depends_on': [], 'logic': 'atomic'}], 'updates': []}
-        observations = {'o1': {'result': 'Found [1] X'}}
+        observations = {'o1': {'tool': 'search_in_graph', 'result': 'Found [1] X'}}
         validate_extensions(decision, {}, observations, self.schema, {'representation'})
+        self.assertEqual(decision['new_gaps'][0]['bindings'][0]['evidence_id'], 'o1')
+        observations['o1']['tool'] = 'add_to_answer'
+        validate_extensions(decision, {}, observations, self.schema, {'representation'})
+        self.assertNotIn('evidence_id', decision['new_gaps'][0]['bindings'][0])
         decision['new_gaps'][0]['bindings'][0]['node_index'] = 4
         validate_extensions(decision, {}, observations, self.schema, {'representation'})
         self.assertNotIn('evidence_id', decision['new_gaps'][0]['bindings'][0])
