@@ -43,11 +43,14 @@ def egde(row, directory, tool_cap=None, token_cap=None):
         action = directory / str(row['id']) / f'step_{step:02d}_model.json'
         parts = [read(path)['raw_response'].get('usage', {}).get('total_tokens')
                  for path in (plan, action) if path.exists()]
-        turn_tokens = sum(parts) if parts and all(isinstance(x, int) for x in parts) else None
+        api_failure = 'HTTPError' in event.get('error', '')
+        turn_tokens = (sum(parts) if plan.exists() and not api_failure
+                       and all(isinstance(x, int) for x in parts) else None)
+        if turn_tokens is None:
+            missing_usage = True
         if token_cap is not None and (turn_tokens is None or tokens + turn_tokens > token_cap):
             break
-        if turn_tokens is None: missing_usage = True
-        else: tokens += turn_tokens
+        if turn_tokens is not None: tokens += turn_tokens
         if 'observation' not in event:
             continue
         tools += 1
@@ -89,7 +92,8 @@ def main():
     b = {r['id']: baseline(r, a.baseline) for r in rows}
     e = {r['id']: egde(r, a.egde) for r in rows}
     tool = {r['id']: egde(r, a.egde, tool_cap=b[r['id']]['tools']) for r in rows}
-    token_rows = [r for r in rows if b[r['id']]['tokens'] is not None]
+    token_rows = [r for r in rows if b[r['id']]['tokens'] is not None
+                  and e[r['id']]['tokens'] is not None]
     token = {r['id']: egde(r, a.egde, token_cap=b[r['id']]['tokens']) for r in token_rows}
     report = {'baseline': score(b, rows), 'egde_full': score(e, rows),
               'egde_same_tool_calls': score(tool, rows),

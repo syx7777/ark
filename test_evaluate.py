@@ -7,6 +7,18 @@ from evaluate import egde
 
 
 class BudgetTest(unittest.TestCase):
+    def test_http_failure_marks_token_usage_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / '1'
+            folder.mkdir()
+            (folder / 'trajectory.json').write_text(json.dumps({
+                'trace': [{'step': 1, 'error': "HTTPError('400')"}],
+                'status': 'invalid_decision'}), encoding='utf-8')
+            (folder / 'step_01_plan.json').write_text(json.dumps({
+                'raw_response': {'usage': {'total_tokens': 5}}}), encoding='utf-8')
+            self.assertIsNone(egde({'id': 1}, Path(tmp))['tokens'])
+            self.assertIsNone(egde({'id': 1}, Path(tmp), token_cap=10)['tokens'])
+
     def test_tool_and_token_caps_stop_before_unexecuted_action(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / '1'
