@@ -466,6 +466,9 @@ class Explorer:
                     blocker = stop_blocker(evolved, self.selected_nodes,
                                            self.exploration.seen_searches, self.schema)
                     if blocker:
+                        if blocker[2]:
+                            raise StopBlocked(f'gap {blocker[0]} has an invalid probe '
+                                              f'{blocker[1]}: {blocker[2]}; revise it')
                         raise StopBlocked(f'gap {blocker[0]} has an untried valid probe '
                                           f'{blocker[1]}; investigate or revise the gap')
             except TokenBudgetExhausted as exc:

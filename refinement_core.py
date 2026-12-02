@@ -169,12 +169,14 @@ def stop_blocker(gaps, selected_nodes, seen_searches, schema):
         if required_for and answer_ids and not required_for & answer_ids:
             continue
         probe = gap.get('probe')
-        if not probe or probe.get('tool') not in SEARCH:
+        if not probe:
             continue
+        if not isinstance(probe, dict) or probe.get('tool') not in SEARCH:
+            return gap['id'], probe, 'probe must use an original ARK search tool'
         try:
             schema.check(probe)
-        except (ValueError, KeyError, TypeError):
-            continue
+        except (ValueError, KeyError, TypeError) as exc:
+            return gap['id'], probe, str(exc)
         if search_key(probe) not in seen_searches:
-            return gap['id'], probe
+            return gap['id'], probe, None
     return None

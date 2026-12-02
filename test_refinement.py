@@ -59,6 +59,10 @@ class RefinementTest(unittest.TestCase):
                                        state.seen_searches, self.schema))
         gap['required'] = False
         self.assertIsNone(stop_blocker({'g1': gap}, selected, {}, self.schema))
+        gap['required'] = True
+        gap['probe'] = {'tool': 'search_products', 'arguments': {'brand': 'Acme'}}
+        self.assertIn('original ARK search tool',
+                      stop_blocker({'g1': gap}, selected, {}, self.schema)[2])
 
     def test_budget_reserves_before_call_and_keeps_unknown_usage(self):
         budget = TokenBudget(100)
