@@ -77,9 +77,9 @@ class RefinementTest(unittest.TestCase):
         observations = {'o1': {'result': 'Found [1] X'}}
         validate_extensions(decision, {}, observations, self.schema, {'representation'})
         decision['new_gaps'][0]['bindings'][0]['node_index'] = 4
-        with self.assertRaisesRegex(ValueError, 'source must show'):
-            validate_extensions(decision, {}, observations, self.schema,
-                                {'representation'})
+        validate_extensions(decision, {}, observations, self.schema, {'representation'})
+        self.assertNotIn('evidence_id', decision['new_gaps'][0]['bindings'][0])
+        self.assertIn('tentative', decision['normalizations'][0])
 
 
 if __name__ == '__main__':

@@ -129,14 +129,22 @@ def validate_extensions(decision, gaps, observations, schema, features):
                 raise ValueError('depends_on must cite other existing or new gaps')
             if item.get('logic', 'atomic') not in ('atomic', 'and', 'or', 'not'):
                 raise ValueError('invalid gap logic')
+            grounded = []
             for binding in item.get('bindings', []):
                 node = binding.get('node_index')
                 source = binding.get('evidence_id')
                 if not isinstance(node, int) or node not in schema.node_type:
-                    raise ValueError('binding must identify an existing graph node')
+                    decision.setdefault('normalizations', []).append(
+                        f'ignored nonexistent binding {node}')
+                    continue
                 if source and (source not in observations
                                or f'[{node}]' not in observations[source]['result']):
-                    raise ValueError('binding source must show the bound node')
+                    binding.pop('evidence_id')
+                    decision.setdefault('normalizations', []).append(
+                        f'binding {node} has no observed source; kept tentative')
+                grounded.append(binding)
+            if 'bindings' in item:
+                item['bindings'] = grounded
         if 'stop_gate' in features:
             if 'required' in item and not isinstance(item['required'], bool):
                 raise ValueError('required must be boolean')
