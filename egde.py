@@ -440,17 +440,20 @@ class Explorer:
         feedback = ''
         invalid_streak = 0
         gate_streak = 0
+        pending_plan = None
         for step in range(1, max_steps + 1):
             if self.max_tool_calls is not None and len(self.calls) >= self.max_tool_calls:
                 stop = 'budget_exhausted_tool'; break
             before = json.loads(json.dumps(self.gaps))
+            plan_valid = pending_plan is not None
             try:
-                decision = self.plan(question, feedback, step)
+                decision = pending_plan or self.plan(question, feedback, step)
                 validate(decision, self.gaps, self.observations, self.graph,
                          require_action=False, lite='lite' in self.features)
                 if self.features & {'representation', 'stop_gate'}:
                     validate_extensions(decision, self.gaps, self.observations,
                                         self.schema, self.features)
+                plan_valid = True
                 decision['action'] = self.choose_action(question, decision, step, feedback)
                 validate(decision, self.gaps, self.observations, self.graph,
                          lite='lite' in self.features)
@@ -473,6 +476,7 @@ class Explorer:
             except StopBlocked as exc:
                 self.trace.append({'step': step, 'stop_gate_block': str(exc),
                                    'gaps_before': before})
+                pending_plan = None
                 feedback = str(exc)
                 gate_streak += 1
                 if gate_streak >= 2:
@@ -480,12 +484,15 @@ class Explorer:
                 continue
             except Exception as exc:
                 self.trace.append({'step': step, 'error': repr(exc), 'gaps_before': before})
+                pending_plan = (decision if plan_valid and 'grounding' in self.features
+                                else None)
                 feedback = str(exc) + '. Keep the selected evidence gap; correct the action.'
                 invalid_streak += 1
                 if invalid_streak >= 4:
                     stop = 'invalid_decision'; break
                 continue
             feedback = ''; invalid_streak = 0; gate_streak = 0
+            pending_plan = None
             self.gaps = evolved
             action = decision['action']; name = action['tool']; args = action['arguments']
             observation_id = f'o{step}'

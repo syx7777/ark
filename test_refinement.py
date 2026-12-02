@@ -5,7 +5,7 @@ import polars as pl
 
 from refinement_core import (ExplorationState, GraphSchema, TokenBudget,
                              TokenBudgetExhausted, stop_blocker)
-from egde import planner_tool, validate_extensions
+from egde import Explorer, planner_tool, validate_extensions
 
 
 class SmallGraph:
@@ -14,6 +14,8 @@ class SmallGraph:
     edges_df = pl.DataFrame({'start_node_index': [1, 1],
                              'end_node_index': [2, 3],
                              'type': ['has_brand', 'has_category']})
+    node_types = ['product', 'brand', 'category']
+    edge_types = ['has_brand', 'has_category']
 
 
 class RefinementTest(unittest.TestCase):
@@ -81,6 +83,39 @@ class RefinementTest(unittest.TestCase):
         validate_extensions(decision, {}, observations, self.schema, {'representation'})
         self.assertNotIn('evidence_id', decision['new_gaps'][0]['bindings'][0])
         self.assertIn('tentative', decision['normalizations'][0])
+
+    def test_grounding_retries_action_with_same_selected_gap(self):
+        agent = Explorer.__new__(Explorer)
+        agent.features = {'grounding'}
+        agent.schema = self.schema
+        agent.graph = SmallGraph()
+        agent.max_tool_calls = 2
+        agent.budget = TokenBudget(None)
+        agent.exploration = ExplorationState()
+        agent.selected_nodes = []
+        agent.gaps, agent.observations, agent.trace, agent.calls = {}, {}, [], []
+        agent.final_stop_reason = ''
+        agent.tools = {'search_in_neighborhood': lambda _: 'Found [2] Acme (brand)'}
+        planned, attempted = [], []
+        def plan(question, feedback, step):
+            planned.append(step)
+            return {'new_gaps': [{'id': 'g1', 'kind': 'condition_verification',
+                                  'subject': 'item', 'claim': 'has brand Acme'}],
+                    'updates': [], 'selected_gap_id': 'g1',
+                    'selection_reason': 'check brand', 'expected_evidence': 'brand edge',
+                    'decision_value': 'high', 'discrimination': 'high',
+                    'solvability': 'high', 'query_cost': 'low', 'repetition_risk': 'low'}
+        def action(question, decision, step, feedback):
+            attempted.append((step, decision['selected_gap_id']))
+            return {'tool': 'search_in_neighborhood',
+                    'arguments': {'node_index': 1, 'edge_type': 'has_brand',
+                                  'node_type': 'product' if step == 1 else 'brand'}}
+        agent.plan, agent.choose_action = plan, action
+        agent.run('brand?', max_steps=2)
+        self.assertEqual(planned, [1])
+        self.assertEqual(attempted, [(1, 'g1'), (2, 'g1')])
+        self.assertEqual(len(agent.calls), 1)
+        self.assertIn('cannot reach', agent.trace[0]['error'])
 
 
 if __name__ == '__main__':
