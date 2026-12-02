@@ -3,6 +3,7 @@ import unittest
 from types import SimpleNamespace
 
 from egde import CONTEXT_LIMIT, Explorer, validate
+from refinement_core import ExplorationState, TokenBudget
 
 
 GRAPH = SimpleNamespace(node_types=['disease'], edge_types=['associated with'])
@@ -25,6 +26,8 @@ class ValidationTest(unittest.TestCase):
     def test_observation_creates_child_gap_and_resolves_parent(self):
         explorer = Explorer.__new__(Explorer)
         explorer.graph = GRAPH
+        explorer.features = set(); explorer.schema = None; explorer.max_tool_calls = None
+        explorer.budget = TokenBudget(); explorer.exploration = ExplorationState()
         explorer.gaps = {}; explorer.observations = {}; explorer.trace = []; explorer.calls = []
         explorer.selected_nodes = []; explorer.final_stop_reason = ''
         explorer.tools = {'search_in_graph': lambda args: 'Found [7] Candidate',
@@ -49,6 +52,7 @@ class ValidationTest(unittest.TestCase):
 
     def test_long_history_has_bounded_working_view(self):
         explorer = Explorer.__new__(Explorer)
+        explorer.features = set(); explorer.exploration = ExplorationState()
         explorer.gaps = {f'g{i}': {'id': f'g{i}', 'kind': 'condition_verification',
                                   'subject': '?node', 'claim': 'check relation ' * 50,
                                   'state': 'U', 'active': True, 'evidence_ids': []}
